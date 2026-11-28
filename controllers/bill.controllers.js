@@ -55,7 +55,7 @@ export const fetchBills = async (req, res) => {
       ];
     }
 
-    const bills = await Bill.find(filter).sort({ createdAt: -1 });
+    const bills = await Bill.find(filter).sort({ createdAt: -1 }).lean();
     if (bills.length === 0) {
       return res.status(404).json({
         success: false,

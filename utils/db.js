@@ -13,7 +13,12 @@ export async function connectToDb() {
 
   if (!connectionPromise) {
     connectionPromise = mongoose
-      .connect(process.env.DB_URL)
+      .connect(process.env.DB_URL, {
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        serverSelectionTimeoutMS: 5000,
+        socketTimeoutMS: 20000,
+      })
       .then(() => {
         console.log("Database connected successfully");
         return mongoose.connection;

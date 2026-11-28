@@ -7,7 +7,7 @@ const clientSchema = new mongoose.Schema({
   clientPhone: {type: String, required: true},
   clientEmail: {type: String},
   clientLogo: {type: String},
-  clientService: {type: String, required: true},
+  clientService: {type: String, default: ""},
   projectAmount: {type: Number},
   isRecurringService: {type: Boolean, default: false},
   recurring_frequency: {type: String, enum: ["Monthly", "Quarterly", "Quaterly", "Half-Yearly", "Yearly"]},

@@ -3,6 +3,7 @@ import Receipt from "../models/receipts.model.js";
 import Invoice from "../models/invoices.model.js";
 import Bill from "../models/bills.model.js";
 import Project from "../models/projects.model.js";
+import Client from "../models/clients.model.js";
 
 /**
  * 1. Revenue Report (Based on payment-receipt)
@@ -138,7 +139,7 @@ export const getRevenueReport = async (req, res) => {
       count: y.count,
     }));
 
-    // 5. Month-over-Month Revenue Growth Percentage
+    // 5. Sales Growth Percentage (Month-over-Month)
     // Compare current month with previous month (could be Dec of last year if Jan)
     const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const prevYear = prevMonthDate.getFullYear();
@@ -171,13 +172,13 @@ export const getRevenueReport = async (req, res) => {
       prevMonthRevenue = prevAgg[0]?.revenue || 0;
     }
 
-    let growthPercentage = 0;
+    let salesGrowthPercentage = 0;
     if (prevMonthRevenue > 0) {
-      growthPercentage = Number(
+      salesGrowthPercentage = Number(
         (((currentMonthRevenue - prevMonthRevenue) / prevMonthRevenue) * 100).toFixed(1)
       );
     } else if (currentMonthRevenue > 0) {
-      growthPercentage = 100;
+      salesGrowthPercentage = 100;
     }
 
     // 6. Revenue by Client
@@ -451,7 +452,7 @@ export const getRevenueReport = async (req, res) => {
           totalReceipts,
           currentMonthRevenue,
           prevMonthRevenue,
-          growthPercentage,
+          salesGrowthPercentage,
           currentYear,
           totalBillsMargin: billsSummary.totalBillsMargin,
           totalProjectsRevenue: projectsSummary.totalProjectsRevenue,
@@ -663,6 +664,185 @@ export const getOutstandingReport = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to generate outstanding payments report",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 3. Client Report
+ * - Per client:
+ *   - Revenue generated from payment receipts
+ *   - Margin earned from third-party vendor bills (sellingPrice - inhousePrice)
+ *   - Total generated revenue (receipts + bills margin)
+ *   - Number of projects linked to each client
+ */
+export const getClientReport = async (req, res) => {
+  try {
+    const [clients, receipts, projects, bills] = await Promise.all([
+      Client.find()
+        .select("organizationName clientName clientPhone organizationType isActive")
+        .lean(),
+      Receipt.find()
+        .select("clientId clientDetails paymentAmount")
+        .lean(),
+      Project.find()
+        .select("_id clientId clientDetails amount paymentAmount")
+        .lean(),
+      Bill.find()
+        .select("projectId projectDetails inhousePrice sellingPrice")
+        .lean(),
+    ]);
+
+    const clientMap = new Map();
+    const orgKeyToId = new Map();
+    const projectToClientKey = new Map();
+
+    const makeOrgKey = (name) => String(name || "").trim().toLowerCase();
+
+    const ensureEntry = (key, defaults = {}) => {
+      if (!clientMap.has(key)) {
+        clientMap.set(key, {
+          clientId: defaults.clientId || null,
+          organizationName: defaults.organizationName || "Unknown Client",
+          clientName: defaults.clientName || "",
+          organizationType: defaults.organizationType || "",
+          isActive: defaults.isActive !== false,
+          projectsCount: 0,
+          projectPaid: 0,
+          receiptsCount: 0,
+          receiptRevenue: 0,
+          billsCount: 0,
+          billsMargin: 0,
+          totalGeneratedRevenue: 0,
+        });
+      }
+      return clientMap.get(key);
+    };
+
+    for (const cl of clients) {
+      const idKey = String(cl._id);
+      const orgKey = makeOrgKey(cl.organizationName);
+      if (orgKey) orgKeyToId.set(orgKey, idKey);
+      ensureEntry(idKey, {
+        clientId: cl._id,
+        organizationName: cl.organizationName,
+        clientName: cl.clientName || "",
+        organizationType: cl.organizationType || "",
+        isActive: cl.isActive !== false,
+      });
+    }
+
+    const resolveKey = (clientId, orgName, fallbackName = "") => {
+      if (clientId && clientMap.has(String(clientId))) {
+        return String(clientId);
+      }
+      const orgKey = makeOrgKey(orgName);
+      if (orgKey && orgKeyToId.has(orgKey)) {
+        return orgKeyToId.get(orgKey);
+      }
+      const key = orgKey ? `org_${orgKey}` : `unknown_${makeOrgKey(fallbackName) || "client"}`;
+      if (orgKey && !orgKeyToId.has(orgKey)) {
+        orgKeyToId.set(orgKey, key);
+      }
+      return key;
+    };
+
+    // 1. Aggregate Projects per Client
+    for (const proj of projects) {
+      const key = resolveKey(proj.clientId, proj.clientDetails?.organizationName);
+      projectToClientKey.set(String(proj._id), key);
+      const entry = ensureEntry(key, {
+        clientId: proj.clientId || null,
+        organizationName: proj.clientDetails?.organizationName || "Unknown Client",
+        clientName: proj.clientDetails?.clientName || "",
+      });
+      entry.projectsCount += 1;
+      entry.projectPaid += Number(proj.paymentAmount) || 0;
+    }
+
+    // 2. Aggregate Payment Receipts per Client
+    for (const rec of receipts) {
+      const key = resolveKey(
+        rec.clientId,
+        rec.clientDetails?.organizationName,
+        rec.clientDetails?.clientName
+      );
+      const entry = ensureEntry(key, {
+        clientId: rec.clientId || null,
+        organizationName: rec.clientDetails?.organizationName || "Unknown Client",
+        clientName: rec.clientDetails?.clientName || "",
+      });
+      entry.receiptsCount += 1;
+      entry.receiptRevenue += Number(rec.paymentAmount) || 0;
+    }
+
+    // 3. Aggregate Third-Party Vendor Bills Margin per Client (via linked Project)
+    for (const bill of bills) {
+      const mappedKey = bill.projectId ? projectToClientKey.get(String(bill.projectId)) : null;
+      const key =
+        mappedKey ||
+        resolveKey(null, bill.projectDetails?.clientOrganization, bill.projectDetails?.projectTitle);
+      const entry = ensureEntry(key, {
+        organizationName: bill.projectDetails?.clientOrganization || "Unknown Client",
+      });
+      const margin = (Number(bill.sellingPrice) || 0) - (Number(bill.inhousePrice) || 0);
+      entry.billsCount += 1;
+      entry.billsMargin += margin;
+    }
+
+    let totalReceiptRevenue = 0;
+    let totalProjectPaid = 0;
+    let totalBillsMargin = 0;
+    let totalCombinedRevenue = 0;
+    let totalProjects = 0;
+
+    const list = Array.from(clientMap.values()).map((entry) => {
+      const totalRev = entry.receiptRevenue + entry.projectPaid + entry.billsMargin;
+      totalReceiptRevenue += entry.receiptRevenue;
+      totalProjectPaid += entry.projectPaid;
+      totalBillsMargin += entry.billsMargin;
+      totalCombinedRevenue += totalRev;
+      totalProjects += entry.projectsCount;
+      return {
+        ...entry,
+        totalGeneratedRevenue: totalRev,
+      };
+    });
+
+    const clientReportList = list
+      .map((item) => ({
+        ...item,
+        percentage:
+          totalCombinedRevenue > 0
+            ? Number(((item.totalGeneratedRevenue / totalCombinedRevenue) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.totalGeneratedRevenue - a.totalGeneratedRevenue ||
+          b.projectsCount - a.projectsCount
+      );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        summary: {
+          totalClients: clientReportList.length,
+          totalCombinedRevenue,
+          totalReceiptRevenue,
+          totalProjectPaid,
+          totalBillsMargin,
+          totalProjects,
+        },
+        clients: clientReportList,
+      },
+    });
+  } catch (error) {
+    console.error("Error generating client report:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to generate client report",
       error: error.message,
     });
   }

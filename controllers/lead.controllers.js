@@ -35,7 +35,7 @@ export const fetchLeads = async (req, res) => {
       ];
     }
 
-    const leads = await Lead.find(filter).sort({ createdAt: -1 });
+    const leads = await Lead.find(filter).sort({ createdAt: -1 }).lean();
     if (leads.length === 0) {
       return res.status(404).json({ success: false, message: "No leads found" });
     }

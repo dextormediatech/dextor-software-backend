@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Client from "../models/clients.model.js";
+import Project from "../models/projects.model.js";
 import { sendClientWelcomeEmail } from "../utils/mailer.js";
 import { uploadClientLogo } from "../utils/cloudinary.js";
 
@@ -7,7 +8,12 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const fetchClients = async (req, res) => {
   try {
-    const clients = await Client.find().sort({ createdAt: -1 });
+    const [clients, projectCounts] = await Promise.all([
+      Client.find().sort({ createdAt: -1 }).lean(),
+      Project.aggregate([
+        { $group: { _id: "$clientId", count: { $sum: 1 } } },
+      ]),
+    ]);
 
     if (clients.length === 0) {
       return res.status(404).json({
@@ -16,10 +22,19 @@ export const fetchClients = async (req, res) => {
       });
     }
 
+    const countMap = new Map(
+      projectCounts.map((p) => [String(p._id), p.count])
+    );
+
+    const enrichedClients = clients.map((c) => ({
+      ...c,
+      projectsCount: countMap.get(String(c._id)) || 0,
+    }));
+
     return res.status(200).json({
       success: true,
       message: "Clients fetched",
-      data: clients,
+      data: enrichedClients,
     });
   } catch (error) {
     console.error("Fetch clients error:", error);
@@ -86,13 +101,12 @@ export const onboardNewClient = async (req, res) => {
       !organizationType?.trim() ||
       !clientName?.trim() ||
       !clientPhone?.trim() ||
-      !clientService?.trim() ||
       !onboardingDate
     ) {
       return res.status(400).json({
         success: false,
         message:
-          "organizationName, organizationType, clientName, clientPhone, clientService, and onboardingDate are required",
+          "organizationName, organizationType, clientName, clientPhone, and onboardingDate are required",
       });
     }
 
@@ -118,7 +132,7 @@ export const onboardNewClient = async (req, res) => {
       clientPhone: clientPhone.trim(),
       clientEmail: trimmedEmail || undefined,
       clientLogo: uploadedLogoUrl,
-      clientService: clientService.trim(),
+      clientService: clientService?.trim() || "",
       projectAmount:
         projectAmount !== undefined && projectAmount !== null && projectAmount !== ""
           ? Number(projectAmount)

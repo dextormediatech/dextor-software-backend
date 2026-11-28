@@ -54,7 +54,7 @@ export const getNextQuotationNumber = async (req, res) => {
 
 export const fetchQuotations = async (req, res) => {
   try {
-    const quotations = await Quotation.find().sort({ createdAt: -1 });
+    const quotations = await Quotation.find().sort({ createdAt: -1 }).lean();
     if (quotations.length === 0) {
       return res.status(404).json({
         success: false,
@@ -62,10 +62,22 @@ export const fetchQuotations = async (req, res) => {
       });
     }
 
+    const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const enriched = quotations.map((q) => {
+      const createdMs = q.createdAt ? new Date(q.createdAt).getTime() : now;
+      const isExpired = q.status !== "Approved" && now - createdMs > TEN_DAYS_MS;
+      return {
+        ...q,
+        status: isExpired ? "EXPIRED" : q.status || "Sent",
+        isExpired,
+      };
+    });
+
     return res.status(200).json({
       success: true,
       message: "Quotations fetched",
-      data: quotations,
+      data: enriched,
     });
   } catch (error) {
     console.error("Fetch quotations error:", error);
@@ -336,6 +348,104 @@ export const updateQuotation = async (req, res) => {
     });
   } catch (error) {
     console.error("Update quotation error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Backend server error: ${error.message || error}`,
+    });
+  }
+};
+
+export const uploadQuotationPdfOnly = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { pdfBase64 } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid quotation ID" });
+    }
+    if (!pdfBase64) {
+      return res.status(400).json({ success: false, message: "pdfBase64 is required" });
+    }
+
+    const quotation = await Quotation.findById(id).select("clientDetails");
+    if (!quotation) {
+      return res.status(404).json({ success: false, message: "Quotation not found" });
+    }
+
+    const safeClientName = (
+      quotation.clientDetails?.organizationName ||
+      quotation.clientDetails?.clientName ||
+      "client"
+    )
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const uploaded = await uploadQuotationPdf(pdfBase64, `${safeClientName}_quotation`);
+    if (!uploaded?.secure_url) {
+      return res.status(502).json({ success: false, message: "Cloudinary upload failed" });
+    }
+
+    await Quotation.findByIdAndUpdate(id, {
+      pdfUrl: uploaded.secure_url,
+      cloudinaryPublicId: uploaded.public_id || "",
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        pdfUrl: uploaded.secure_url,
+        cloudinaryPublicId: uploaded.public_id || "",
+      },
+    });
+  } catch (error) {
+    console.error("Background PDF upload error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `PDF upload failed: ${error.message || error}`,
+    });
+  }
+};
+
+export const updateQuotationStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid quotation ID" });
+    }
+
+    if (!["Draft", "Sent", "Approved", "Rejected"].includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid quotation status" });
+    }
+
+    const updated = await Quotation.findByIdAndUpdate(
+      id,
+      { status },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: "Quotation not found" });
+    }
+
+    const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
+    const createdMs = updated.createdAt ? new Date(updated.createdAt).getTime() : Date.now();
+    const isExpired = updated.status !== "Approved" && Date.now() - createdMs > TEN_DAYS_MS;
+
+    return res.status(200).json({
+      success: true,
+      message: `Quotation marked as ${status}`,
+      data: {
+        ...updated,
+        status: isExpired ? "EXPIRED" : updated.status,
+        isExpired,
+      },
+    });
+  } catch (error) {
+    console.error("Update quotation status error:", error);
     return res.status(500).json({
       success: false,
       message: `Backend server error: ${error.message || error}`,

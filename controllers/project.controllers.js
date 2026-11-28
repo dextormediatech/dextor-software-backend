@@ -58,7 +58,7 @@ export const fetchProjects = async (req, res) => {
       ];
     }
 
-    const projects = await Project.find(filter).sort({ createdAt: -1 });
+    const projects = await Project.find(filter).sort({ createdAt: -1 }).lean();
     if (projects.length === 0) {
       return res.status(404).json({
         success: false,
@@ -87,6 +87,7 @@ export const createProject = async (req, res) => {
       projectTitle,
       projectDescription,
       timeline,
+      service,
       amount,
       status,
       paymentStatus,
@@ -144,7 +145,7 @@ export const createProject = async (req, res) => {
       projectTitle: projectTitle.trim(),
       projectDescription: (projectDescription || "").trim(),
       timeline: timeline.trim(),
-      service: client.clientService,
+      service: (service && service.trim()) || client.clientService || "Digital Marketing",
       amount: numericAmount,
       status: cleanStatus,
       paymentStatus: payment.paymentStatus,
@@ -182,6 +183,7 @@ export const updateProject = async (req, res) => {
       projectTitle,
       projectDescription,
       timeline,
+      service,
       amount,
       status,
       paymentStatus,
@@ -200,7 +202,13 @@ export const updateProject = async (req, res) => {
         clientPhone: client.clientPhone,
         clientEmail: client.clientEmail || "",
       };
-      project.service = client.clientService;
+      if (!service && client.clientService) {
+        project.service = client.clientService;
+      }
+    }
+
+    if (service !== undefined && service.trim()) {
+      project.service = service.trim();
     }
 
     if (projectTitle !== undefined && projectTitle.trim()) {

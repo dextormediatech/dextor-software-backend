@@ -50,7 +50,7 @@ export const registerUser = async (req, res) => {
 
 export const loginUser = async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password, rememberMe = true } = req.body;
 
     const userExists = await User.findOne({ username });
 
@@ -76,10 +76,11 @@ const refreshToken = generateRefreshToken();
 
 const tokenHash = hashRefreshToken(refreshToken);
 
+const sessionDays = rememberMe ? 30 : 1;
 await Session.create({
   userId: userExists._id,
   tokenHash,
-  expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  expiresAt: new Date(Date.now() + sessionDays * 24 * 60 * 60 * 1000),
 });
 
 return res.status(200).json({

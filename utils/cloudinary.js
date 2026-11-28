@@ -87,7 +87,7 @@ export const uploadQuotationPdf = async (pdfBase64, fileName = "quotation", fold
     folder: folderName,
     resource_type: "raw",
     public_id: `${safeName}_${Date.now()}.pdf`,
-    timeout: 60000,
+    timeout: 15000,
     agent: ipv4Agent,
   });
 
