@@ -14,6 +14,7 @@ const userSchema = new mongoose.Schema(
     },
     salaryAmount: { type: Number, default: 0, min: 0 },
     nav_json: { type: mongoose.Schema.Types.Mixed, default: {} },
+    expoPushToken: { type: String, default: "", trim: true },
     username: { type: String, required: true },
     password: { type: String, required: true },
   },

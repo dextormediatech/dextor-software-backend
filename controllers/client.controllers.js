@@ -8,10 +8,24 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const fetchClients = async (req, res) => {
   try {
-    const [clients, projectCounts] = await Promise.all([
+    const [clients, projectStats] = await Promise.all([
       Client.find().sort({ createdAt: -1 }).lean(),
       Project.aggregate([
-        { $group: { _id: "$clientId", count: { $sum: 1 } } },
+        { $sort: { createdAt: -1 } },
+        {
+          $group: {
+            _id: "$clientId",
+            count: { $sum: 1 },
+            projects: {
+              $push: {
+                _id: "$_id",
+                projectTitle: "$projectTitle",
+                organizationName: "$organizationName",
+                status: "$status",
+              },
+            },
+          },
+        },
       ]),
     ]);
 
@@ -22,14 +36,21 @@ export const fetchClients = async (req, res) => {
       });
     }
 
-    const countMap = new Map(
-      projectCounts.map((p) => [String(p._id), p.count])
+    const projectMap = new Map(
+      projectStats.map((p) => [
+        String(p._id),
+        { count: p.count, projects: p.projects || [] },
+      ])
     );
 
-    const enrichedClients = clients.map((c) => ({
-      ...c,
-      projectsCount: countMap.get(String(c._id)) || 0,
-    }));
+    const enrichedClients = clients.map((c) => {
+      const info = projectMap.get(String(c._id));
+      return {
+        ...c,
+        projectsCount: info?.count || 0,
+        projects: info?.projects || [],
+      };
+    });
 
     return res.status(200).json({
       success: true,

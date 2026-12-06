@@ -1,4 +1,6 @@
+import mongoose from "mongoose";
 import User from "../models/user.model.js";
+import Project from "../models/projects.model.js";
 import bcrypt from "bcryptjs";
 import { generateAccessToken, generateRefreshToken, hashRefreshToken } from "../utils/token.js";
 import Session from "../models/session.model.js";
@@ -426,6 +428,78 @@ export const deleteUser = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: `Error deleting employee: ${error.message || error}`,
+    });
+  }
+};
+
+export const getUserDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid employee ID" });
+    }
+
+    const user = await User.findById(id).select("-password").lean();
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Employee not found" });
+    }
+
+    const projects = await Project.find({ assignedTo: user._id })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const sumStaffAmount = projects.reduce(
+      (sum, p) => sum + (Number(p.staffAmount) || 0),
+      0
+    );
+    const isProjectBased = user.salaryType === "project_based";
+    const totalPayout = isProjectBased
+      ? sumStaffAmount
+      : Number(user.salaryAmount) || 0;
+    const avgPerProjectPayout =
+      projects.length > 0 ? Math.round(sumStaffAmount / projects.length) : 0;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        user,
+        projects,
+        summary: {
+          totalProjects: projects.length,
+          sumStaffAmount,
+          totalPayout,
+          avgPerProjectPayout,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Get User Details Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Error fetching employee details: ${error.message || error}`,
+    });
+  }
+};
+
+export const savePushToken = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    const expoPushToken = String(req.body?.expoPushToken || "").trim();
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    await User.findByIdAndUpdate(userId, { expoPushToken });
+
+    return res.status(200).json({
+      success: true,
+      message: "Push token saved",
+    });
+  } catch (error) {
+    console.error("Save Push Token Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Error saving push token: ${error.message || error}`,
     });
   }
 };

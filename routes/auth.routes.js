@@ -4,6 +4,8 @@ import {
   loginUser,
   getUsers,
   getAssignees,
+  getUserDetails,
+  savePushToken,
   refreshAccessToken,
   logoutUser,
   updateUser,
@@ -17,6 +19,8 @@ router.post("/register", authenticateUser, authorizePage("employees"), registerU
 router.post("/login", loginUser);
 router.get("/", authenticateUser, authorizePage("employees"), getUsers);
 router.get("/assignees", authenticateUser, getAssignees);
+router.post("/push-token", authenticateUser, savePushToken);
+router.get("/:id/details", authenticateUser, authorizePage("employees"), getUserDetails);
 router.put("/:id", authenticateUser, authorizePage("employees"), updateUser);
 router.delete("/:id", authenticateUser, authorizePage("employees"), deleteUser);
 router.post("/refresh", refreshAccessToken);

@@ -3,6 +3,7 @@ import Project from "../models/projects.model.js";
 import Client from "../models/clients.model.js";
 import User from "../models/user.model.js";
 import { uploadClientLogo } from "../utils/cloudinary.js";
+import { sendPushNotification } from "../utils/pushNotifications.js";
 
 const ALLOWED_STATUS = ["On hold", "In process", "Completed"];
 const ALLOWED_PAYMENT_STATUS = ["Unpaid", "Partial", "Paid"];
@@ -58,6 +59,23 @@ const resolveAssignee = async (assignedTo) => {
       salaryType: user.salaryType || "fixed",
     },
   };
+};
+
+const notifyProjectAssignee = async (userId, project) => {
+  try {
+    if (!userId) return;
+    const assignedUser = await User.findById(userId).select("expoPushToken name").lean();
+    if (!assignedUser?.expoPushToken) return;
+    const orgLabel =
+      project.organizationName || project.clientDetails?.organizationName || "Client";
+    await sendPushNotification(assignedUser.expoPushToken, {
+      title: "New Project Assigned",
+      body: `You have been assigned to "${project.projectTitle}" (${orgLabel})`,
+      data: { type: "project_assigned", projectId: String(project._id) },
+    });
+  } catch (err) {
+    console.warn("Notify project assignee error:", err?.message || err);
+  }
 };
 
 export const fetchProjects = async (req, res) => {
@@ -252,6 +270,10 @@ export const createProject = async (req, res) => {
       paymentAmount: payment.paymentAmount,
     });
 
+    if (assignee.assignedTo) {
+      await notifyProjectAssignee(assignee.assignedTo, project);
+    }
+
     return res.status(201).json({
       success: true,
       message: "Project created successfully",
@@ -277,6 +299,7 @@ export const updateProject = async (req, res) => {
     if (!project) {
       return res.status(404).json({ success: false, message: "Project not found" });
     }
+    const previousAssigneeId = project.assignedTo ? String(project.assignedTo) : "";
 
     const {
       clientId,
@@ -396,6 +419,11 @@ export const updateProject = async (req, res) => {
     project.paymentAmount = payment.paymentAmount;
 
     await project.save();
+
+    const currentAssigneeId = project.assignedTo ? String(project.assignedTo) : "";
+    if (currentAssigneeId && currentAssigneeId !== previousAssigneeId) {
+      await notifyProjectAssignee(currentAssigneeId, project);
+    }
 
     return res.status(200).json({
       success: true,

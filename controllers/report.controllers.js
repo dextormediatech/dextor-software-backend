@@ -3,6 +3,7 @@ import Receipt from "../models/receipts.model.js";
 import Invoice from "../models/invoices.model.js";
 import Bill from "../models/bills.model.js";
 import Project from "../models/projects.model.js";
+import ProjectCost from "../models/projectCosts.model.js";
 import Client from "../models/clients.model.js";
 
 /**
@@ -860,6 +861,98 @@ export const getClientReport = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to generate client report",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 4. Project Margin Report
+ * Compares revenue collected (or project value) against expenses added in ProjectCost per project.
+ */
+export const getProjectMarginReport = async (req, res) => {
+  try {
+    const [projects, costs] = await Promise.all([
+      Project.find().sort({ createdAt: -1 }).lean(),
+      ProjectCost.find().sort({ date: -1 }).lean(),
+    ]);
+
+    const costMap = new Map();
+    for (const c of costs) {
+      const pid = String(c.projectId);
+      if (!costMap.has(pid)) {
+        costMap.set(pid, { totalCost: 0, costCount: 0, breakdown: {} });
+      }
+      const bucket = costMap.get(pid);
+      const amt = Number(c.amount) || 0;
+      bucket.totalCost += amt;
+      bucket.costCount += 1;
+      const cat = c.category || "Other";
+      bucket.breakdown[cat] = (bucket.breakdown[cat] || 0) + amt;
+    }
+
+    let totalProjectValue = 0;
+    let totalRevenueCollected = 0;
+    let totalProjectCost = 0;
+
+    const projectMargins = projects.map((p) => {
+      const pid = String(p._id);
+      const costInfo = costMap.get(pid) || { totalCost: 0, costCount: 0, breakdown: {} };
+      const projectAmount = Number(p.amount) || 0;
+      const paidAmount = Number(p.paymentAmount) || 0;
+      const totalCost = costInfo.totalCost;
+      const margin = paidAmount - totalCost;
+      const projectedMargin = projectAmount - totalCost;
+      const marginPct =
+        paidAmount > 0 ? Number(((margin / paidAmount) * 100).toFixed(1)) : 0;
+
+      totalProjectValue += projectAmount;
+      totalRevenueCollected += paidAmount;
+      totalProjectCost += totalCost;
+
+      return {
+        _id: p._id,
+        projectTitle: p.projectTitle,
+        organizationName:
+          p.organizationName || p.clientDetails?.organizationName || "Client",
+        service: p.service || "",
+        status: p.status || "In process",
+        projectAmount,
+        paidAmount,
+        totalCost,
+        costCount: costInfo.costCount,
+        breakdown: costInfo.breakdown,
+        margin,
+        projectedMargin,
+        marginPct,
+      };
+    });
+
+    const totalMargin = totalRevenueCollected - totalProjectCost;
+    const overallMarginPct =
+      totalRevenueCollected > 0
+        ? Number(((totalMargin / totalRevenueCollected) * 100).toFixed(1))
+        : 0;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        summary: {
+          totalProjects: projectMargins.length,
+          totalProjectValue,
+          totalRevenueCollected,
+          totalProjectCost,
+          totalMargin,
+          overallMarginPct,
+        },
+        projectMargins,
+      },
+    });
+  } catch (error) {
+    console.error("Error generating project margin report:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to generate project margin report",
       error: error.message,
     });
   }
