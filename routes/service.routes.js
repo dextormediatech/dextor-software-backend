@@ -7,14 +7,14 @@ import {
 } from "../controllers/service.controllers.js";
 import {
   authenticateUser,
-  authorizeRoles,
+  authorizePage,
 } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 
-router.get("/", authenticateUser, authorizeRoles("owner"), fetchServices);
-router.post("/", authenticateUser, authorizeRoles("owner"), addServices);
-router.put("/:id", authenticateUser, authorizeRoles("owner"), updateService);
-router.delete("/:id", authenticateUser, authorizeRoles("owner"), deleteService);
+router.get("/", authenticateUser, authorizePage("settings_services", "settings"), fetchServices);
+router.post("/", authenticateUser, authorizePage("settings_services", "settings"), addServices);
+router.put("/:id", authenticateUser, authorizePage("settings_services", "settings"), updateService);
+router.delete("/:id", authenticateUser, authorizePage("settings_services", "settings"), deleteService);
 
 export default router;

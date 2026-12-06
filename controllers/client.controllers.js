@@ -97,16 +97,13 @@ export const onboardNewClient = async (req, res) => {
     } = req.body;
 
     if (
-      !organizationName?.trim() ||
-      !organizationType?.trim() ||
       !clientName?.trim() ||
       !clientPhone?.trim() ||
       !onboardingDate
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "organizationName, organizationType, clientName, clientPhone, and onboardingDate are required",
+        message: "clientName, clientPhone, and onboardingDate are required",
       });
     }
 
@@ -126,8 +123,8 @@ export const onboardNewClient = async (req, res) => {
     }
 
     const newClient = await Client.create({
-      organizationName: organizationName.trim(),
-      organizationType: organizationType.trim(),
+      organizationName: (organizationName || "").trim(),
+      organizationType: (organizationType || "").trim(),
       clientName: clientName.trim(),
       clientPhone: clientPhone.trim(),
       clientEmail: trimmedEmail || undefined,

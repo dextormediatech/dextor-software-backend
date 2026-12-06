@@ -8,15 +8,15 @@ import {
 } from "../controllers/client.controllers.js";
 import {
   authenticateUser,
-  authorizeRoles,
+  authorizePage,
 } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 
 router.get("/", authenticateUser, fetchClients);
 router.get("/:id", authenticateUser, getClientById);
-router.post("/", authenticateUser, authorizeRoles("owner"), onboardNewClient);
-router.put("/:id", authenticateUser, authorizeRoles("owner"), updateClient);
-router.delete("/:id", authenticateUser, authorizeRoles("owner"), deleteClient);
+router.post("/", authenticateUser, authorizePage("clients"), onboardNewClient);
+router.put("/:id", authenticateUser, authorizePage("clients"), updateClient);
+router.delete("/:id", authenticateUser, authorizePage("clients"), deleteClient);
 
 export default router;

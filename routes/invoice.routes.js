@@ -6,14 +6,14 @@ import {
   updateInvoice,
   deleteInvoice,
 } from "../controllers/invoice.controllers.js";
-import { authenticateUser, authorizeRoles } from "../middleware/auth.middleware.js";
+import { authenticateUser, authorizePage } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 
-router.get("/", authenticateUser, authorizeRoles("owner"), fetchInvoices);
-router.get("/next-number", authenticateUser, authorizeRoles("owner"), getNextInvoiceNumber);
-router.post("/", authenticateUser, authorizeRoles("owner"), createInvoice);
-router.put("/:id", authenticateUser, authorizeRoles("owner"), updateInvoice);
-router.delete("/:id", authenticateUser, authorizeRoles("owner"), deleteInvoice);
+router.get("/", authenticateUser, authorizePage("documentation_invoice", "documentation"), fetchInvoices);
+router.get("/next-number", authenticateUser, authorizePage("documentation_invoice", "documentation"), getNextInvoiceNumber);
+router.post("/", authenticateUser, authorizePage("documentation_invoice", "documentation"), createInvoice);
+router.put("/:id", authenticateUser, authorizePage("documentation_invoice", "documentation"), updateInvoice);
+router.delete("/:id", authenticateUser, authorizePage("documentation_invoice", "documentation"), deleteInvoice);
 
 export default router;

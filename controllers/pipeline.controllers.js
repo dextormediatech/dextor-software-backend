@@ -12,6 +12,10 @@ export const fetchPipelines = async (req, res) => {
     const filter = {};
     const startOfToday = getStartOfToday();
 
+    if (req.user?.role === "staff") {
+      filter.createdBy = req.user.userId;
+    }
+
     if (category === "Present") {
       filter.date = { $gte: startOfToday };
     } else if (category === "Past") {
@@ -71,6 +75,8 @@ export const createPipeline = async (req, res) => {
       clientId: clientId && mongoose.Types.ObjectId.isValid(clientId) ? clientId : undefined,
       clientOrganization: (clientOrganization || "").trim(),
       notificationId: (notificationId || "").trim(),
+      createdBy: req.user?.userId || null,
+      createdByRole: req.user?.role || "owner",
     });
 
     return res.status(201).json({
@@ -97,6 +103,16 @@ export const updatePipeline = async (req, res) => {
     const pipeline = await Pipeline.findById(id);
     if (!pipeline) {
       return res.status(404).json({ success: false, message: "Pipeline not found" });
+    }
+
+    if (
+      req.user?.role === "staff" &&
+      String(pipeline.createdBy || "") !== String(req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only update your own pipelines",
+      });
     }
 
     const { date, occasion, clientId, clientOrganization, notificationId } = req.body;
@@ -144,10 +160,22 @@ export const deletePipeline = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid pipeline ID" });
     }
 
-    const deleted = await Pipeline.findByIdAndDelete(id);
-    if (!deleted) {
+    const pipeline = await Pipeline.findById(id);
+    if (!pipeline) {
       return res.status(404).json({ success: false, message: "Pipeline not found" });
     }
+
+    if (
+      req.user?.role === "staff" &&
+      String(pipeline.createdBy || "") !== String(req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only delete your own pipelines",
+      });
+    }
+
+    await Pipeline.findByIdAndDelete(id);
 
     return res.status(200).json({
       success: true,

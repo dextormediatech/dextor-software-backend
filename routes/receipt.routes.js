@@ -6,14 +6,14 @@ import {
   updateReceipt,
   deleteReceipt,
 } from "../controllers/receipt.controllers.js";
-import { authenticateUser, authorizeRoles } from "../middleware/auth.middleware.js";
+import { authenticateUser, authorizePage } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 
-router.get("/", authenticateUser, authorizeRoles("owner"), fetchReceipts);
-router.get("/next-number", authenticateUser, authorizeRoles("owner"), getNextReceiptNumber);
-router.post("/", authenticateUser, authorizeRoles("owner"), createReceipt);
-router.put("/:id", authenticateUser, authorizeRoles("owner"), updateReceipt);
-router.delete("/:id", authenticateUser, authorizeRoles("owner"), deleteReceipt);
+router.get("/", authenticateUser, authorizePage("documentation_receipts", "documentation"), fetchReceipts);
+router.get("/next-number", authenticateUser, authorizePage("documentation_receipts", "documentation"), getNextReceiptNumber);
+router.post("/", authenticateUser, authorizePage("documentation_receipts", "documentation"), createReceipt);
+router.put("/:id", authenticateUser, authorizePage("documentation_receipts", "documentation"), updateReceipt);
+router.delete("/:id", authenticateUser, authorizePage("documentation_receipts", "documentation"), deleteReceipt);
 
 export default router;

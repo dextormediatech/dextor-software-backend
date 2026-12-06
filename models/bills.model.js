@@ -18,6 +18,14 @@ const billSchema = new mongoose.Schema(
     },
     inhousePrice: { type: Number, required: true, min: 0 },
     sellingPrice: { type: Number, required: true, min: 0 },
+    timelinePeriod: {
+      type: String,
+      enum: ["One-Time", "Monthly", "Quarterly", "Half-Yearly", "Yearly", "Custom"],
+      default: "One-Time",
+    },
+    timelineStart: { type: Date, default: null },
+    timelineEnd: { type: Date, default: null },
+    billedViaInvoice: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

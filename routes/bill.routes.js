@@ -1,5 +1,5 @@
 import express from "express";
-import { authenticateUser, authorizeRoles } from "../middleware/auth.middleware.js";
+import { authenticateUser, authorizePage } from "../middleware/auth.middleware.js";
 import {
   getNextBillNumber,
   fetchBills,
@@ -10,10 +10,10 @@ import {
 
 const router = express.Router();
 
-router.get("/next-number", authenticateUser, authorizeRoles("owner"), getNextBillNumber);
-router.get("/", authenticateUser, authorizeRoles("owner"), fetchBills);
-router.post("/", authenticateUser, authorizeRoles("owner"), createBill);
-router.put("/:id", authenticateUser, authorizeRoles("owner"), updateBill);
-router.delete("/:id", authenticateUser, authorizeRoles("owner"), deleteBill);
+router.get("/next-number", authenticateUser, authorizePage("bills"), getNextBillNumber);
+router.get("/", authenticateUser, authorizePage("bills"), fetchBills);
+router.post("/", authenticateUser, authorizePage("bills"), createBill);
+router.put("/:id", authenticateUser, authorizePage("bills"), updateBill);
+router.delete("/:id", authenticateUser, authorizePage("bills"), deleteBill);
 
 export default router;

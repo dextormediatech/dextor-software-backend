@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import Project from "../models/projects.model.js";
 import Client from "../models/clients.model.js";
+import User from "../models/user.model.js";
+import { uploadClientLogo } from "../utils/cloudinary.js";
 
 const ALLOWED_STATUS = ["On hold", "In process", "Completed"];
 const ALLOWED_PAYMENT_STATUS = ["Unpaid", "Partial", "Paid"];
@@ -31,10 +33,41 @@ const normalizePayment = (paymentStatus, amount, paymentAmount) => {
   };
 };
 
+const resolveAssignee = async (assignedTo) => {
+  if (!assignedTo || !mongoose.Types.ObjectId.isValid(assignedTo)) {
+    return {
+      assignedTo: null,
+      assignedUserDetails: { name: "", username: "", role: "", salaryType: "" },
+    };
+  }
+  const user = await User.findById(assignedTo)
+    .select("name username role salaryType")
+    .lean();
+  if (!user) {
+    return {
+      assignedTo: null,
+      assignedUserDetails: { name: "", username: "", role: "", salaryType: "" },
+    };
+  }
+  return {
+    assignedTo: user._id,
+    assignedUserDetails: {
+      name: user.name || "",
+      username: user.username || "",
+      role: user.role || "",
+      salaryType: user.salaryType || "fixed",
+    },
+  };
+};
+
 export const fetchProjects = async (req, res) => {
   try {
     const { status, paymentStatus, clientId, search } = req.query;
     const filter = {};
+
+    if (req.user?.role === "staff") {
+      filter.assignedTo = req.user.userId;
+    }
 
     if (status && ALLOWED_STATUS.includes(status)) {
       filter.status = status;
@@ -53,6 +86,7 @@ export const fetchProjects = async (req, res) => {
       filter.$or = [
         { projectTitle: { $regex: q, $options: "i" } },
         { service: { $regex: q, $options: "i" } },
+        { organizationName: { $regex: q, $options: "i" } },
         { "clientDetails.organizationName": { $regex: q, $options: "i" } },
         { "clientDetails.clientName": { $regex: q, $options: "i" } },
       ];
@@ -80,10 +114,49 @@ export const fetchProjects = async (req, res) => {
   }
 };
 
+export const getProjectById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid project ID" });
+    }
+    const project = await Project.findById(id).lean();
+    if (!project) {
+      return res.status(404).json({ success: false, message: "Project not found" });
+    }
+    if (
+      req.user?.role === "staff" &&
+      String(project.assignedTo || "") !== String(req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this project",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "Project fetched",
+      data: project,
+    });
+  } catch (error) {
+    console.error("Get project by id error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Backend server error: ${error.message || error}`,
+    });
+  }
+};
+
 export const createProject = async (req, res) => {
   try {
     const {
       clientId,
+      organizationName,
+      organizationType,
+      organizationLogo,
+      assignedTo,
+      staffAmount,
+      completionPercentage,
       projectTitle,
       projectDescription,
       timeline,
@@ -134,14 +207,41 @@ export const createProject = async (req, res) => {
       });
     }
 
+    let uploadedLogo = "";
+    if (organizationLogo && String(organizationLogo).trim()) {
+      uploadedLogo = await uploadClientLogo(String(organizationLogo).trim());
+    }
+
+    const assignee = await resolveAssignee(assignedTo);
+    const cleanOrgName =
+      (organizationName || "").trim() ||
+      client.organizationName ||
+      client.clientName;
+    const cleanOrgType = (organizationType || "").trim();
+    const numericStaffAmount =
+      assignee.assignedUserDetails.salaryType === "project_based"
+        ? Math.max(0, Number(staffAmount) || 0)
+        : 0;
+    const numericCompletion = Math.min(
+      100,
+      Math.max(0, Number(completionPercentage) || 0)
+    );
+
     const project = await Project.create({
       clientId: client._id,
       clientDetails: {
-        organizationName: client.organizationName,
+        organizationName: cleanOrgName,
         clientName: client.clientName,
         clientPhone: client.clientPhone,
         clientEmail: client.clientEmail || "",
       },
+      organizationName: (organizationName || "").trim(),
+      organizationType: cleanOrgType,
+      organizationLogo: uploadedLogo,
+      assignedTo: assignee.assignedTo,
+      assignedUserDetails: assignee.assignedUserDetails,
+      staffAmount: numericStaffAmount,
+      completionPercentage: numericCompletion,
       projectTitle: projectTitle.trim(),
       projectDescription: (projectDescription || "").trim(),
       timeline: timeline.trim(),
@@ -180,6 +280,12 @@ export const updateProject = async (req, res) => {
 
     const {
       clientId,
+      organizationName,
+      organizationType,
+      organizationLogo,
+      assignedTo,
+      staffAmount,
+      completionPercentage,
       projectTitle,
       projectDescription,
       timeline,
@@ -196,14 +302,57 @@ export const updateProject = async (req, res) => {
         return res.status(404).json({ success: false, message: "Selected client not found" });
       }
       project.clientId = client._id;
+      const orgName =
+        (organizationName !== undefined ? organizationName : project.organizationName || "").trim() ||
+        client.organizationName ||
+        client.clientName;
       project.clientDetails = {
-        organizationName: client.organizationName,
+        organizationName: orgName,
         clientName: client.clientName,
         clientPhone: client.clientPhone,
         clientEmail: client.clientEmail || "",
       };
       if (!service && client.clientService) {
         project.service = client.clientService;
+      }
+    }
+
+    if (organizationName !== undefined) {
+      project.organizationName = String(organizationName || "").trim();
+      if (project.organizationName) {
+        project.clientDetails.organizationName = project.organizationName;
+      }
+    }
+    if (organizationType !== undefined) {
+      project.organizationType = String(organizationType || "").trim();
+    }
+    if (organizationLogo !== undefined) {
+      const cleanLogo = String(organizationLogo || "").trim();
+      if (!cleanLogo) {
+        project.organizationLogo = "";
+      } else if (cleanLogo.startsWith("http://") || cleanLogo.startsWith("https://")) {
+        project.organizationLogo = cleanLogo;
+      } else {
+        project.organizationLogo = await uploadClientLogo(cleanLogo);
+      }
+    }
+    if (assignedTo !== undefined) {
+      const assignee = await resolveAssignee(assignedTo);
+      project.assignedTo = assignee.assignedTo;
+      project.assignedUserDetails = assignee.assignedUserDetails;
+      if (assignee.assignedUserDetails.salaryType !== "project_based") {
+        project.staffAmount = 0;
+      }
+    }
+    if (staffAmount !== undefined) {
+      const isProjectBased =
+        project.assignedUserDetails?.salaryType === "project_based";
+      project.staffAmount = isProjectBased ? Math.max(0, Number(staffAmount) || 0) : 0;
+    }
+    if (completionPercentage !== undefined) {
+      const pct = Number(completionPercentage);
+      if (Number.isFinite(pct)) {
+        project.completionPercentage = Math.min(100, Math.max(0, Math.round(pct)));
       }
     }
 
@@ -255,6 +404,53 @@ export const updateProject = async (req, res) => {
     });
   } catch (error) {
     console.error("Update project error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Backend server error: ${error.message || error}`,
+    });
+  }
+};
+
+export const updateProjectCompletion = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid project ID" });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({ success: false, message: "Project not found" });
+    }
+
+    if (
+      req.user?.role === "staff" &&
+      String(project.assignedTo || "") !== String(req.user.userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only update completion for your assigned projects",
+      });
+    }
+
+    const pct = Number(req.body?.completionPercentage);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Completion percentage must be between 0 and 100",
+      });
+    }
+
+    project.completionPercentage = Math.round(pct);
+    await project.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Project completion updated",
+      data: project,
+    });
+  } catch (error) {
+    console.error("Update project completion error:", error);
     return res.status(500).json({
       success: false,
       message: `Backend server error: ${error.message || error}`,

@@ -4,7 +4,7 @@ const leadSchema = new mongoose.Schema(
   {
     organizationName: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
     },
     ownerName: {

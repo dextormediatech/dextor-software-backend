@@ -24,6 +24,16 @@ const pipelineSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    createdByRole: {
+      type: String,
+      default: "owner",
+      trim: true,
+    },
   },
   { timestamps: true }
 );

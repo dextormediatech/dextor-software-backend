@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Lead from "../models/leads.model.js";
+import Client from "../models/clients.model.js";
 
 const ALLOWED_SERVICES = ["Software Development", "Social Media Marketing"];
 
@@ -66,10 +67,10 @@ export const createLead = async (req, res) => {
       status,
     } = req.body;
 
-    if (!organizationName?.trim() || !ownerName?.trim() || !phone?.trim()) {
+    if (!ownerName?.trim() || !phone?.trim()) {
       return res.status(400).json({
         success: false,
-        message: "Organization name, owner name, and phone number are required",
+        message: "Owner name and phone number are required",
       });
     }
 
@@ -77,7 +78,7 @@ export const createLead = async (req, res) => {
     const leadStatus = ["On hold", "Client"].includes(status) ? status : "On hold";
 
     const lead = await Lead.create({
-      organizationName: organizationName.trim(),
+      organizationName: (organizationName || "").trim(),
       ownerName: ownerName.trim(),
       phone: phone.trim(),
       email: (email || "").trim(),
@@ -149,6 +150,55 @@ export const updateLead = async (req, res) => {
     });
   } catch (error) {
     console.error("Update lead error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Backend server error: ${error.message || error}`,
+    });
+  }
+};
+
+export const convertLeadToClient = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid lead ID" });
+    }
+
+    const lead = await Lead.findById(id);
+    if (!lead) {
+      return res.status(404).json({ success: false, message: "Lead not found" });
+    }
+
+    let client = await Client.findOne({ clientPhone: lead.phone });
+    let alreadyExisted = Boolean(client);
+
+    if (!client) {
+      client = await Client.create({
+        clientName: lead.ownerName,
+        clientPhone: lead.phone,
+        clientEmail: lead.email || "",
+        organizationName: lead.organizationName || "",
+        organizationType: "",
+        onboardingDate: new Date(),
+        isRecurringService: false,
+        isActive: true,
+      });
+    }
+
+    if (lead.status !== "Client") {
+      lead.status = "Client";
+      await lead.save();
+    }
+
+    return res.status(alreadyExisted ? 200 : 201).json({
+      success: true,
+      message: alreadyExisted
+        ? "Client already exists with this phone; lead marked as Client"
+        : "Lead converted to client successfully",
+      data: { lead, client, alreadyExisted },
+    });
+  } catch (error) {
+    console.error("Convert lead to client error:", error);
     return res.status(500).json({
       success: false,
       message: `Backend server error: ${error.message || error}`,

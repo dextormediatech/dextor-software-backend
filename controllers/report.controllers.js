@@ -385,9 +385,17 @@ export const getRevenueReport = async (req, res) => {
     };
 
     const billDocs = await Bill.find().sort({ createdAt: -1 }).lean();
+    let totalInhouseCostDeducted = 0;
+    let totalStandaloneBillMargin = 0;
     const billsMarginList = billDocs.map((b) => {
       const inhouse = Number(b.inhousePrice) || 0;
       const selling = Number(b.sellingPrice) || 0;
+      const viaInvoice = b.billedViaInvoice !== false;
+      if (viaInvoice) {
+        totalInhouseCostDeducted += inhouse;
+      } else {
+        totalStandaloneBillMargin += selling - inhouse;
+      }
       return {
         _id: b._id,
         billNumber: b.billNumber,
@@ -398,8 +406,11 @@ export const getRevenueReport = async (req, res) => {
         inhousePrice: inhouse,
         sellingPrice: selling,
         margin: selling - inhouse,
+        billedViaInvoice: viaInvoice,
       };
     });
+
+    const netTotalRevenue = totalRevenue - totalInhouseCostDeducted;
 
     // 9. Revenue Earned via Projects (paymentAmount collected on Projects)
     const projectsAgg = await Project.aggregate([
@@ -444,11 +455,14 @@ export const getRevenueReport = async (req, res) => {
       };
     });
 
+    const combinedTotalRevenue =
+      totalRevenue + (projectsSummary.totalProjectsRevenue || 0);
+
     return res.status(200).json({
       success: true,
       data: {
         summary: {
-          totalRevenue,
+          totalRevenue: combinedTotalRevenue,
           totalReceipts,
           currentMonthRevenue,
           prevMonthRevenue,
@@ -777,7 +791,9 @@ export const getClientReport = async (req, res) => {
       entry.receiptRevenue += Number(rec.paymentAmount) || 0;
     }
 
-    // 3. Aggregate Third-Party Vendor Bills Margin per Client (via linked Project)
+    // 3. Aggregate Third-Party Vendor Bills Adjustment per Client (via linked Project)
+    // Option 1: If billedViaInvoice !== false, deduct inhousePrice from collected receipt/project revenue.
+    // Otherwise (standalone bill), add (sellingPrice - inhousePrice) margin.
     for (const bill of bills) {
       const mappedKey = bill.projectId ? projectToClientKey.get(String(bill.projectId)) : null;
       const key =
@@ -786,9 +802,10 @@ export const getClientReport = async (req, res) => {
       const entry = ensureEntry(key, {
         organizationName: bill.projectDetails?.clientOrganization || "Unknown Client",
       });
-      const margin = (Number(bill.sellingPrice) || 0) - (Number(bill.inhousePrice) || 0);
+      const inhouse = Number(bill.inhousePrice) || 0;
+      const adjustment = bill.billedViaInvoice !== false ? -inhouse : 0;
       entry.billsCount += 1;
-      entry.billsMargin += margin;
+      entry.billsMargin += adjustment;
     }
 
     let totalReceiptRevenue = 0;
@@ -798,7 +815,7 @@ export const getClientReport = async (req, res) => {
     let totalProjects = 0;
 
     const list = Array.from(clientMap.values()).map((entry) => {
-      const totalRev = entry.receiptRevenue + entry.projectPaid + entry.billsMargin;
+      const totalRev = entry.receiptRevenue + entry.projectPaid;
       totalReceiptRevenue += entry.receiptRevenue;
       totalProjectPaid += entry.projectPaid;
       totalBillsMargin += entry.billsMargin;

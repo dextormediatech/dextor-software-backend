@@ -5,8 +5,18 @@ import Session from "../models/session.model.js";
 
 export const registerUser = async (req, res) => {
   try {
-    const { name, phoneNumber, department, role, username, password } =
-      req.body;
+    const {
+      name,
+      phoneNumber,
+      department,
+      designation,
+      role,
+      salaryType,
+      salaryAmount,
+      nav_json,
+      username,
+      password,
+    } = req.body;
 
     const finalUsername = (username || phoneNumber || "").trim();
 
@@ -20,11 +30,25 @@ export const registerUser = async (req, res) => {
     }
 
     const hashPwd = await bcrypt.hash(password, 12);
+    const cleanNavJson =
+      nav_json && typeof nav_json === "object" && !Array.isArray(nav_json)
+        ? nav_json
+        : {};
+    const cleanSalaryType = ["fixed", "project_based"].includes(salaryType)
+      ? salaryType
+      : "fixed";
+    const cleanSalaryAmount =
+      cleanSalaryType === "fixed" ? Math.max(0, Number(salaryAmount) || 0) : 0;
+
     const newUser = await User.create({
       name,
       phoneNumber,
       department,
+      designation: (designation || "").trim(),
       role,
+      salaryType: cleanSalaryType,
+      salaryAmount: cleanSalaryAmount,
+      nav_json: cleanNavJson,
       username: finalUsername,
       password: hashPwd,
     });
@@ -37,6 +61,11 @@ export const registerUser = async (req, res) => {
         name: newUser.name,
         username: newUser.username,
         role: newUser.role,
+        department: newUser.department,
+        designation: newUser.designation,
+        salaryType: newUser.salaryType,
+        salaryAmount: newUser.salaryAmount,
+        nav_json: newUser.nav_json,
       },
     });
   } catch (error) {
@@ -96,6 +125,10 @@ return res.status(200).json({
     username: userExists.username,
     role: userExists.role,
     department: userExists.department,
+    designation: userExists.designation || "",
+    salaryType: userExists.salaryType || "fixed",
+    salaryAmount: userExists.salaryAmount || 0,
+    nav_json: userExists.nav_json || {},
   },
 });  } catch (error) {
     console.log("Error login: ", error);
@@ -260,10 +293,39 @@ export const logoutUser = async (req, res) => {
   }
 };
 
+export const getAssignees = async (req, res) => {
+  try {
+    const users = await User.find()
+      .select("_id name username role department designation salaryType")
+      .sort({ name: 1 })
+      .lean();
+    return res.status(200).json({
+      success: true,
+      data: users,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: `Error fetching assignees: ${error.message || error}`,
+    });
+  }
+};
+
 export const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, phoneNumber, department, role, username, password } = req.body;
+    const {
+      name,
+      phoneNumber,
+      department,
+      designation,
+      role,
+      salaryType,
+      salaryAmount,
+      nav_json,
+      username,
+      password,
+    } = req.body;
 
     const user = await User.findById(id);
     if (!user) {
@@ -287,7 +349,21 @@ export const updateUser = async (req, res) => {
     if (name && name.trim()) user.name = name.trim();
     if (phoneNumber && phoneNumber.trim()) user.phoneNumber = phoneNumber.trim();
     if (department !== undefined) user.department = department;
+    if (designation !== undefined) user.designation = String(designation || "").trim();
     if (role && ["owner", "staff"].includes(role)) user.role = role;
+    if (salaryType && ["fixed", "project_based"].includes(salaryType)) {
+      user.salaryType = salaryType;
+      if (salaryType === "project_based") {
+        user.salaryAmount = 0;
+      }
+    }
+    if (salaryAmount !== undefined && user.salaryType === "fixed") {
+      user.salaryAmount = Math.max(0, Number(salaryAmount) || 0);
+    }
+    if (nav_json !== undefined && nav_json && typeof nav_json === "object" && !Array.isArray(nav_json)) {
+      user.nav_json = nav_json;
+      user.markModified("nav_json");
+    }
 
     if (password && password.trim().length >= 6) {
       user.password = await bcrypt.hash(password.trim(), 12);
@@ -304,7 +380,11 @@ export const updateUser = async (req, res) => {
         username: user.username,
         phoneNumber: user.phoneNumber,
         department: user.department,
+        designation: user.designation,
         role: user.role,
+        salaryType: user.salaryType,
+        salaryAmount: user.salaryAmount,
+        nav_json: user.nav_json,
       },
     });
   } catch (error) {

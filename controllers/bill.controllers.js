@@ -87,6 +87,10 @@ export const createBill = async (req, res) => {
       projectId,
       inhousePrice,
       sellingPrice,
+      timelinePeriod,
+      timelineStart,
+      timelineEnd,
+      billedViaInvoice,
     } = req.body;
 
     if (!projectId || !mongoose.Types.ObjectId.isValid(projectId)) {
@@ -152,6 +156,10 @@ export const createBill = async (req, res) => {
       },
       inhousePrice: numInhouse,
       sellingPrice: numSelling,
+      timelinePeriod: timelinePeriod || "One-Time",
+      timelineStart: timelineStart ? new Date(timelineStart) : null,
+      timelineEnd: timelineEnd ? new Date(timelineEnd) : null,
+      billedViaInvoice: billedViaInvoice !== undefined ? Boolean(billedViaInvoice) : true,
     });
 
     return res.status(201).json({
@@ -187,6 +195,10 @@ export const updateBill = async (req, res) => {
       projectId,
       inhousePrice,
       sellingPrice,
+      timelinePeriod,
+      timelineStart,
+      timelineEnd,
+      billedViaInvoice,
     } = req.body;
 
     if (projectId && mongoose.Types.ObjectId.isValid(projectId)) {
@@ -228,6 +240,18 @@ export const updateBill = async (req, res) => {
         return res.status(400).json({ success: false, message: "Invalid selling price" });
       }
       bill.sellingPrice = n;
+    }
+    if (timelinePeriod !== undefined) {
+      bill.timelinePeriod = timelinePeriod || "One-Time";
+    }
+    if (timelineStart !== undefined) {
+      bill.timelineStart = timelineStart ? new Date(timelineStart) : null;
+    }
+    if (timelineEnd !== undefined) {
+      bill.timelineEnd = timelineEnd ? new Date(timelineEnd) : null;
+    }
+    if (billedViaInvoice !== undefined) {
+      bill.billedViaInvoice = Boolean(billedViaInvoice);
     }
 
     await bill.save();
