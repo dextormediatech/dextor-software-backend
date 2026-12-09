@@ -26,6 +26,7 @@ import projectRoutes from "./routes/project.routes.js";
 import billRoutes from "./routes/bill.routes.js";
 import projectCostRoutes from "./routes/projectCost.routes.js";
 import taskRoutes from "./routes/task.routes.js";
+import payoutRoutes from "./routes/payout.routes.js";
 
 dotenv.config();
 
@@ -68,6 +69,7 @@ app.use("/api/projects", projectRoutes);
 app.use("/api/bills", billRoutes);
 app.use("/api/project-costs", projectCostRoutes);
 app.use("/api/tasks", taskRoutes);
+app.use("/api/payouts", payoutRoutes);
 
 app.get("/", (req, res) => {
   res.status(200).json({
